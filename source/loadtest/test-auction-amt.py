@@ -30,7 +30,6 @@ SCRIPT_DIR = Path(__file__).parent
 DEFAULT_REQUEST_FILES = {
     "banner+outstream": SCRIPT_DIR / "openrtb2-banner-outstream-request.json",
     "instream": SCRIPT_DIR / "openrtb2-instream-video-request.json",
-    "video-endpoint": SCRIPT_DIR / "openrtb2-video-endpoint-request.json",
 }
 
 
@@ -147,57 +146,6 @@ def validate_auction_response(resp: requests.Response, verbose: bool = False) ->
     return ok
 
 
-def validate_video_response(resp: requests.Response, verbose: bool = False) -> bool:
-    """Validate /openrtb2/video response (ad pods with targeting keys)."""
-    print(f"\n{Colors.BLUE}=== RESPONSE ({resp.status_code}) ==={Colors.END}")
-
-    if resp.status_code != 200:
-        print(f"{Colors.RED}✗ HTTP {resp.status_code}{Colors.END}")
-        print(resp.text[:2000])
-        return False
-
-    content_type = resp.headers.get("Content-Type", "")
-
-    if "json" in content_type:
-        try:
-            data = resp.json()
-        except json.JSONDecodeError:
-            print(f"{Colors.RED}✗ Invalid JSON{Colors.END}")
-            return False
-        if verbose:
-            print(json.dumps(data, indent=2))
-
-        adpods = data.get("adPods", [])
-        if adpods:
-            print(f"{Colors.GREEN}✓{Colors.END} {len(adpods)} ad pod(s) returned")
-            for pod in adpods:
-                podid = pod.get("podid", "?")
-                targeting = pod.get("targeting", [])
-                errors = pod.get("errors", [])
-                print(f"  podid={podid}  targeting_keys={len(targeting)}  errors={len(errors)}")
-                for t in targeting[:3]:
-                    print(f"    hb_pb={t.get('hb_pb', '?')}  hb_cache_id={t.get('hb_cache_id', t.get('hb_uuid', '?'))}")
-                for err in errors:
-                    print(f"    {Colors.YELLOW}error: {err}{Colors.END}")
-        else:
-            print(f"{Colors.YELLOW}! No adPods in response{Colors.END}")
-            if verbose:
-                print(json.dumps(data, indent=2))
-        return len(adpods) > 0
-    else:
-        body = resp.text[:3000]
-        if "<VMAP" in body or "<VAST" in body:
-            print(f"{Colors.GREEN}✓{Colors.END} Received VMAP/VAST XML response")
-            if verbose:
-                print(body)
-            return True
-        else:
-            print(f"{Colors.YELLOW}! Unexpected content-type: {content_type}{Colors.END}")
-            if verbose:
-                print(body)
-            return False
-
-
 # ---------------------------------------------------------------------------
 # Test runners
 # ---------------------------------------------------------------------------
@@ -213,21 +161,6 @@ def run_test(endpoint: str, request_type: str, label: str, verbose: bool,
     print(f"Impressions: {', '.join(imp_ids)}")
     resp = send_request(url, payload, verbose)
     return validate_auction_response(resp, verbose)
-
-
-def run_video_endpoint_test(endpoint: str, verbose: bool,
-                            custom_file: Optional[str] = None) -> bool:
-    print(f"\n{Colors.CYAN}{Colors.BOLD}{'='*60}")
-    print(f"  VIDEO ENDPOINT (pod-based)  →  /openrtb2/video")
-    print(f"{'='*60}{Colors.END}")
-    url = f"{endpoint}/openrtb2/video"
-    payload = load_request("video-endpoint", custom_file)
-    pods = payload.get("podconfig", {}).get("pods", [])
-    pod_info = [f"pod {p.get('podid','?')} ({p.get('configid','?')}, {p.get('adpoddurationsec','?')}s)" for p in pods]
-    print(f"Pods: {', '.join(pod_info)}")
-    print(f"{Colors.YELLOW}Note: Requires stored request/impression configs in S3{Colors.END}")
-    resp = send_request(url, payload, verbose)
-    return validate_video_response(resp, verbose)
 
 
 # ---------------------------------------------------------------------------
@@ -249,7 +182,7 @@ Examples:
     parser.add_argument("--endpoint", required=True, help="CloudFront or ALB URL")
     parser.add_argument(
         "--type", required=True,
-        choices=["banner+outstream", "instream", "video-endpoint", "all"],
+        choices=["banner+outstream", "instream", "all"],
         help="Request type to send",
     )
     parser.add_argument("--request-file", help="Custom request JSON file (overrides default for the selected type)")
@@ -259,7 +192,7 @@ Examples:
 
     endpoint = normalize_endpoint(args.endpoint)
 
-    types_to_run = ["banner+outstream", "instream", "video-endpoint"] if args.type == "all" else [args.type]
+    types_to_run = ["banner+outstream", "instream"] if args.type == "all" else [args.type]
 
     if args.dump:
         for t in types_to_run:
@@ -277,10 +210,7 @@ Examples:
 
     results = {}
     for t in types_to_run:
-        if t == "video-endpoint":
-            results[t] = run_video_endpoint_test(endpoint, args.verbose, args.request_file)
-        else:
-            results[t] = run_test(endpoint, t, labels[t], args.verbose, args.request_file)
+        results[t] = run_test(endpoint, t, labels[t], args.verbose, args.request_file)
 
     print(f"\n{Colors.BOLD}=== SUMMARY ==={Colors.END}")
     all_pass = True

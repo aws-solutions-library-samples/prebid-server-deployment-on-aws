@@ -161,8 +161,8 @@ EXAMPLES:
     # Deploy with RTB Fabric gateway for future partner onboarding (no simulator)
     $0 --enable-rtb-requester-gateway --profile rtb --region us-east-1
 
-    # Deploy with a pre-built container image (tar.gz)
-    $0 --container-image deployment/container/prebid-server-v1.0.0.tar.gz --profile rtb --region us-east-1
+    # Deploy with a container image that you built and saved earlier (tar.gz)
+    $0 --container-image prebid-server.tar.gz --profile rtb --region us-east-1
 
     # Deploy with an existing ECR image URI
     $0 --container-image 123456789012.dkr.ecr.us-east-1.amazonaws.com/prebid-server:latest --profile rtb --region us-east-1
@@ -454,16 +454,8 @@ print_info "Compiling TypeScript..."
 npx tsc
 
 # Step 4b: Copy prebid config directories into the Lambda deployment package.
-# TODO: extract into a shared script so the copy logic lives in one place.
 print_info "Copying prebid config directories into Lambda package..."
-DOCKER_BUILD_DIR="$PROJECT_ROOT/deployment/ecr/prebid-server"
-LAMBDA_DIR="$PROJECT_ROOT/source/infrastructure/custom_resources/prebid_configs_lambda"
-for d in default-config current-config stored_requests stored_responses stored_impressions stored_accounts; do
-    if [ -d "$DOCKER_BUILD_DIR/$d" ]; then
-        cp -rL "$DOCKER_BUILD_DIR/$d" "$LAMBDA_DIR/"
-        print_info "  Copied $d"
-    fi
-done
+"$PROJECT_ROOT/deployment/copy-prebid-configs.sh"
 
 # Step 5: Validate the base image variant exists and build common CDK args
 VARIANT_DOCKERFILE="$PROJECT_ROOT/deployment/ecr/prebid-server/Dockerfile.$BASE_IMAGE"

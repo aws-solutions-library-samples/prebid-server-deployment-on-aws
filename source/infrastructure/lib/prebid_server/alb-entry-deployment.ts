@@ -90,6 +90,7 @@ export class ALBEntryDeployment extends Construct {
       prebidFs: efsConstruct.prebidFs,
       albSecGroup: albSg,
     });
+    ecsServiceConstruct.addConfigUploadDependency(props.containerImageConstruct.configUploadResource);
 
     ecsTaskConstruct.container.addEnvironment("CACHE_HOST", ecsServiceConstruct.internalPrebidAlb.loadBalancerDnsName);
 
