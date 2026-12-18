@@ -12,13 +12,39 @@ server:
 adapters:
   appnexus:
     enabled: true
+  # Index Exchange (ix) is disabled because upstream ships no endpoint for it
+  # (bidder-config/ix.yaml has "endpoint: https://" with "contact the maintainer
+  # to obtain endpoint details"). PBS-Java 4.x validates bidder endpoint URLs at
+  # startup, so enabling ix without an endpoint stops the server from starting.
+  # To use ix, get an endpoint from Index Exchange and set both
+  # adapters.ix.enabled: true and adapters.ix.endpoint.
   ix:
-    enabled: true
+    enabled: false
   openx:
     enabled: true
   pubmatic:
     enabled: true
-  rubicon:
+  # PBS-Java 4.0 renamed the Rubicon adapter to Magnite. "magnite" is now the
+  # main bidder name and "rubicon" is an alias of it (disabled by default upstream).
+  #
+  # The upstream magnite.yaml endpoint contains a literal REGION placeholder that
+  # must be replaced, so the endpoint is set here. The endpoint is region-specific:
+  # change it to the Magnite region that serves your traffic. Valid regional
+  # hosts (upstream bidder-config/magnite.yaml): exapi-us-east, exapi-us-west,
+  # exapi-eu, exapi-apac, each as https://<host>.rubiconproject.com/a/api/exchange.
+  # The default below matches the us-east-1 deployment Region. To bid, Magnite
+  # also issues XAPI credentials (adapters.magnite.XAPI.Username / Password);
+  # contact global-support@magnite.com to enable the connection.
+  magnite:
+    enabled: true
+    endpoint: "https://exapi-us-east.rubiconproject.com/a/api/exchange"
+  # APS (Amazon Publisher Services) adapter, upstream since PBS-Java 4.3.0.
+  # Endpoint, gzip compression, geoscope and vendor ID come from the upstream
+  # bidder-config/aps.yaml. APS has no host-level credential: each bid request
+  # supplies the publisher's APS account ID as imp.ext.prebid.bidder.aps.accountID
+  # (required) and optionally a region (na | eu | fe, default na). Requests go
+  # over the public internet to s2s.prebid.bid-{Region}.ads.aps.amazon-adsystem.com.
+  aps:
     enabled: true
   amt:
     enabled: ${AMT_ADAPTER_ENABLED}
@@ -50,12 +76,25 @@ settings:
       refresh-rate: 900000 # Refresh every 15 minutes
       timeout: 30000
 gdpr:
+  # default-value applies when a request has neither regs.gdpr nor a
+  # device.geo.country that Prebid Server can match to its EEA country list.
+  # With 1, Prebid Server treats such a request as GDPR-applicable, and bidders
+  # then need consent in the TCF consent string (user.consent, or
+  # user.ext.consent in OpenRTB 2.5 style), which the publisher's consent
+  # management platform normally supplies through Prebid.js. Bidders without
+  # consent are skipped or have user data removed, and the auction response
+  # reports no error for this. Deployments that do not serve the EEA can set
+  # default-value: 0 if their own compliance review allows it.
   default-value: 1
   vendorlist:
     v2:
       cache-dir: /var/tmp/vendor2
     v3:
       cache-dir: /var/tmp/vendor3
+    # Required since PBS-Java 4.0: where the live (latest) Global Vendor List is
+    # cached at startup. Upstream sample configs point it at the v3 cache directory.
+    live:
+      startup-cache-dir: /var/tmp/vendor3
 admin-endpoints:
   logging-changelevel:
     enabled: true
