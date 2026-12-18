@@ -8,13 +8,13 @@ cd ./deployment/ecr
 ./build-image.sh --base alpine   # jlink-tuned Alpine (size-optimized)
 ```
 
-`build-image.sh` resolves `Dockerfile.<base>` from `prebid-server/docker-build-config.json`, validates `--base` against the closed set `{al2023, alpine}` (defaulting to `al2023` when unset), and fails non-zero on an unsupported value. See [prebid-server/README.md](prebid-server/README.md) for the base-image tradeoffs and size comparison.
+`build-image.sh` resolves `Dockerfile.<base>` from `prebid-server/docker-build-config.json`, validates `--base` against the closed set `{al2023, alpine}` (defaulting to `al2023` when unset), and fails non-zero on an unsupported value. It works with Docker or Finch: it uses `CDK_DOCKER` if set (for example `export CDK_DOCKER=finch`), otherwise Finch when it is installed and running, otherwise Docker, the same order `deploy.sh` uses. See [prebid-server/README.md](prebid-server/README.md) for the base-image tradeoffs and size comparison.
 
 ### Base image selection and tradeoffs
 
 | Base | Flag | Base images | Notes |
 |---|---|---|---|
-| Amazon Linux 2023 | `--base al2023` (default) | `amazoncorretto:21-al2023` → `amazonlinux:2023-minimal` | Default; larger image, glibc/dnf ecosystem alignment. |
+| Amazon Linux 2023 | `--base al2023` (default) | `amazoncorretto:25-al2023` → `amazonlinux:2023-minimal` | Default; larger image, glibc/dnf ecosystem alignment. |
 | Alpine (jlink-tuned) | `--base alpine` | `alpine:3.23.3` | `jlink` custom-JRE tuning + `apk upgrade zlib musl musl-utils` CVE fix; size-optimized. |
 
 Measured sizes (linux/amd64 deploy target): Alpine ≈ 351 MiB, AL2023 ≈ 547 MiB (Alpine is ~36% smaller).
