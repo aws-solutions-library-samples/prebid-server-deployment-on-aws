@@ -93,6 +93,7 @@ export class CloudFrontEntryDeployment extends Construct {
       prebidFs: efsConstruct.prebidFs,
       albSecGroup: albSg,
     });
+    ecsServiceConstruct.addConfigUploadDependency(props.containerImageConstruct.configUploadResource);
 
     const cfWaf = new CloudFrontWafConstruct(this, "CloudFrontWaf", this.prebidAlb, props.xHeaderSecretValue);
 
