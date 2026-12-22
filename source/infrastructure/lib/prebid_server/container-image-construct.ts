@@ -10,8 +10,59 @@ import { DockerImageAsset, Platform } from "aws-cdk-lib/aws-ecr-assets";
 import { Construct } from "constructs";
 import { PowertoolsLayer, CrHelperLayer, pythonAssetCode } from "../shared/lambda-helpers";
 import * as constants from "../shared/stack-constants";
+import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
+
+/**
+ * Directories the config-upload Lambda copies to S3. This list must match
+ * CONFIG_DIRECTORIES + STORED_REQUESTS_DIRECTORIES in
+ * custom_resources/prebid_configs_lambda/upload_prebid_configs.py.
+ * deployment/copy-prebid-configs.sh copies these directories from
+ * deployment/ecr/prebid-server into the Lambda package before synth and test.
+ */
+export const UPLOADED_CONFIG_DIRECTORIES = [
+  "default-config",
+  "current-config",
+  "stored_requests",
+  "stored_impressions",
+  "stored_responses",
+  "stored_accounts",
+];
+
+/**
+ * Returns a deterministic SHA-256 over the files the config-upload Lambda sends
+ * to S3: every file under each of `directories` (relative to `baseDir`), keyed by
+ * its POSIX relative path and hashed by content, visited in sorted order. Only
+ * paths and contents feed the hash, never timestamps or permissions. All files are
+ * included (README.md too) because the Lambda uploads every file it finds. A
+ * missing directory contributes nothing, matching the Lambda, which skips it.
+ */
+export function computeConfigFilesHash(baseDir: string, directories: string[] = UPLOADED_CONFIG_DIRECTORIES): string {
+  const files: string[] = [];
+  const walk = (absDir: string, relDir: string): void => {
+    for (const entry of fs.readdirSync(absDir)) {
+      const abs = path.join(absDir, entry);
+      const rel = `${relDir}/${entry}`;
+      // statSync follows symlinks, as the Lambda's upload does.
+      const stat = fs.statSync(abs);
+      if (stat.isDirectory()) walk(abs, rel);
+      else if (stat.isFile()) files.push(rel);
+    }
+  };
+  for (const dir of [...directories].sort()) {
+    const absDir = path.join(baseDir, dir);
+    if (fs.existsSync(absDir) && fs.statSync(absDir).isDirectory()) walk(absDir, dir);
+  }
+  files.sort();
+
+  const hash = crypto.createHash("sha256");
+  for (const rel of files) {
+    const contentHash = crypto.createHash("sha256").update(fs.readFileSync(path.join(baseDir, rel))).digest("hex");
+    hash.update(`${rel}\0${contentHash}\0`);
+  }
+  return hash.digest("hex");
+}
 
 /**
  * Base-image selection contract shared with the deployment/ecr build tooling.
@@ -115,6 +166,8 @@ export class ContainerImageConstruct extends Construct {
   public readonly imageEcsObj: ecs.ContainerImage;
   public readonly imageEcsStr: string;
   public readonly dockerConfigsBucket: s3.Bucket;
+  /** Custom resource that uploads the prebid config files to S3. */
+  public readonly configUploadResource: CustomResource;
 
   constructor(scope: Construct, id: string, storedRequestsBucket: s3.IBucket, deployBiddingSimulator = false) {
     super(scope, id);
@@ -124,6 +177,7 @@ export class ContainerImageConstruct extends Construct {
     // Config upload — creates bucket + Lambda that uploads prebid configs to S3
     const configsManager = new PrebidConfigsManager(this, "ConfigFiles", dockerBuildLocation, storedRequestsBucket);
     this.dockerConfigsBucket = configsManager.dockerConfigBucket;
+    this.configUploadResource = configsManager.uploadResource;
 
     const ecrRegistry = process.env.OVERRIDE_ECR_REGISTRY || process.env.PUBLIC_ECR_REGISTRY;
 
@@ -167,6 +221,7 @@ export class ContainerImageConstruct extends Construct {
  */
 export class PrebidConfigsManager extends Construct {
   public readonly dockerConfigBucket: s3.Bucket;
+  public readonly uploadResource: CustomResource;
 
   constructor(scope: Construct, id: string, dockerBuildLocation: string, storedRequestsBucket: s3.IBucket) {
     super(scope, id);
@@ -232,7 +287,9 @@ export class PrebidConfigsManager extends Construct {
       SuppressedRules: ["LAMBDA_INSIDE_VPC", "LAMBDA_CONCURRENCY_CHECK"],
     });
 
-    new CustomResource(this, "UploadDockerConfigsCr", {
+    const uploadPackageDir = path.join(constants.CUSTOM_RESOURCES_PATH, "prebid_configs_lambda");
+
+    this.uploadResource = new CustomResource(this, "UploadDockerConfigsCr", {
       serviceToken: uploadFn.functionArn,
       // Bound how long CloudFormation waits on this custom resource. Without it, a
       // stuck custom-resource Lambda leaves the stack waiting on the default ~1h
@@ -243,6 +300,10 @@ export class PrebidConfigsManager extends Construct {
         docker_configs_bucket_name: this.dockerConfigBucket.bucketName,
         stored_requests_bucket_name: storedRequestsBucket.bucketName,
         SOLUTION_VERSION: this.node.tryGetContext("SOLUTION_VERSION") ?? "",
+        // CloudFormation only re-invokes a custom resource when its properties
+        // change. Hashing the files the Lambda uploads makes any config edit
+        // re-run the upload, not just a SOLUTION_VERSION bump.
+        config_files_hash: computeConfigFilesHash(uploadPackageDir),
       },
     });
   }

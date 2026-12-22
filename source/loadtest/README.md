@@ -15,7 +15,7 @@ python test-auction-amt.py --endpoint <your-cloudfront-dns-name> --type banner+o
 # Test instream video (preroll + midroll)
 python test-auction-amt.py --endpoint <your-cloudfront-dns-name> --type instream
 
-# Test all request types
+# Test all request types (banner+outstream and instream)
 python test-auction-amt.py --endpoint <your-cloudfront-dns-name> --type all
 
 # Verbose output with full request/response payloads
@@ -68,7 +68,7 @@ Default request payloads are provided as JSON files in `source/loadtest/`:
 - `openrtb2-banner-outstream-request.json` — Banner + outstream video request
 - `openrtb2-instream-video-request.json` — Instream preroll + midroll video request
 
-These can be customized directly or overridden with `--request-file`.
+These can be customized directly or overridden with `--request-file`. Both files set `regs.ext.gdpr: 0` (OpenRTB 2.5 style), so consent-gated bidders are called. Keep `regs.gdpr` (or `regs.ext.gdpr`) in custom request files: see the GDPR default note in the [main README](../../README.md#gdpr-default-for-bid-requests).
 
 ### Test Script Options
 

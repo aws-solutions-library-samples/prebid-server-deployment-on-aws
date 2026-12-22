@@ -47,18 +47,26 @@ CONFIG_FILE="$DOCKER_DIR/docker-build-config.json"
 
 usage() {
     cat <<EOF
-Usage: $(basename "$0") [--base <al2023|alpine>] [--tag <name>] [--no-cache] [-- <extra docker build args>]
+Usage: $(basename "$0") [--base <al2023|alpine>] [--tag <name>] [--no-cache] [-- <extra build args>]
 
 Options:
   --base BASE     Container base image variant. Supported: al2023 (default), alpine.
                   Selects deployment/ecr/prebid-server/Dockerfile.<BASE>.
   --tag NAME      Image tag to apply (default: prebid-server).
-  --no-cache      Pass --no-cache to docker build.
-  --dry-run       Resolve and validate --base, print the resolved Dockerfile, and exit
-                  WITHOUT invoking Docker (used to exercise the validation contract).
+  --no-cache      Pass --no-cache to the container build.
+  --dry-run       Resolve and validate --base, print the resolved Dockerfile and the
+                  container CLI that would be used, and exit WITHOUT invoking Docker
+                  or Finch (used to exercise the validation contract).
   -h, --help      Show this help.
 
-Any arguments after a literal -- are forwarded verbatim to 'docker build'.
+Any arguments after a literal -- are forwarded verbatim to '<cli> build'.
+
+Container CLI (Docker or Finch), resolved the same way as deploy.sh:
+  1. CDK_DOCKER, if set (for example: export CDK_DOCKER=finch).
+  2. finch, if it is on PATH and running (preferred, as in deploy.sh).
+  3. docker, if it is on PATH and its daemon is running.
+If Finch is installed but stopped and Docker is not available, start it with
+'finch vm start'.
 EOF
 }
 
@@ -192,19 +200,103 @@ print_info "Base image      : $BASE_IMAGE"
 print_info "Dockerfile      : $DOCKERFILE_PATH"
 print_info "Image tag       : $IMAGE_TAG"
 
+# Container CLI resolution. Precedence mirrors deploy.sh so both scripts pick the
+# same runtime on the same machine: an explicit CDK_DOCKER wins, then Finch (when
+# installed and running), then Docker. Unlike deploy.sh, any CDK_DOCKER value is
+# honoured as-is (deploy.sh only special-cases CDK_DOCKER=finch), which matches how
+# the CDK itself treats CDK_DOCKER.
+CONTAINER_CLI=""
+CONTAINER_CLI_SOURCE=""
+
+# Choose a candidate from CDK_DOCKER and PATH only. This runs no container CLI, so
+# --dry-run can report the choice without requiring Docker or Finch.
+select_container_cli() {
+    if [ -n "${CDK_DOCKER:-}" ]; then
+        CONTAINER_CLI="$CDK_DOCKER"
+        CONTAINER_CLI_SOURCE="CDK_DOCKER"
+    elif command -v finch > /dev/null 2>&1; then
+        CONTAINER_CLI="finch"
+        CONTAINER_CLI_SOURCE="PATH"
+    elif command -v docker > /dev/null 2>&1; then
+        CONTAINER_CLI="docker"
+        CONTAINER_CLI_SOURCE="PATH"
+    fi
+}
+
+# Confirm the candidate is installed and its runtime is up before building. Exits
+# non-zero with an actionable message when no usable runtime is available.
+verify_container_cli() {
+    if [ -z "$CONTAINER_CLI" ]; then
+        print_error "Neither Docker nor Finch was found on PATH."
+        print_error "Install one of them and try again:"
+        print_error "  - Finch: https://github.com/runfinch/finch"
+        print_error "  - Docker: https://docs.docker.com/engine/"
+        exit 1
+    fi
+
+    if [ "$CONTAINER_CLI_SOURCE" = "CDK_DOCKER" ]; then
+        if ! command -v "$CONTAINER_CLI" > /dev/null 2>&1; then
+            print_error "CDK_DOCKER is set to '$CONTAINER_CLI', but that command was not found on PATH."
+            exit 1
+        fi
+        if ! "$CONTAINER_CLI" info > /dev/null 2>&1; then
+            if [ "$CONTAINER_CLI" = "finch" ]; then
+                print_error "Finch is not running. Start it with 'finch vm start' and try again."
+            else
+                print_error "'$CONTAINER_CLI' is installed but its runtime is not running. Start it and try again."
+            fi
+            exit 1
+        fi
+        return 0
+    fi
+
+    # Finch found on PATH: use it when running, otherwise fall back to Docker
+    # (same behaviour as deploy.sh).
+    if [ "$CONTAINER_CLI" = "finch" ]; then
+        if finch info > /dev/null 2>&1; then
+            return 0
+        fi
+        if ! command -v docker > /dev/null 2>&1; then
+            print_error "Finch is installed but not running, and Docker was not found."
+            print_error "Start Finch with 'finch vm start' and try again."
+            exit 1
+        fi
+        print_warn "Finch is installed but not running, checking for Docker..."
+        CONTAINER_CLI="docker"
+    fi
+
+    if ! docker info > /dev/null 2>&1; then
+        print_error "Docker daemon is not running. Start Docker and try again."
+        if command -v finch > /dev/null 2>&1; then
+            print_error "Alternatively, start Finch with 'finch vm start'."
+        fi
+        exit 1
+    fi
+}
+
+select_container_cli
+
 # In dry-run mode, stop here — the validation/resolution contract has been
-# exercised without any Docker side effects.
+# exercised without any Docker or Finch side effects.
 if [ "$DRY_RUN" = "true" ]; then
-    print_info "Dry run: skipping docker build."
+    if [ -n "$CONTAINER_CLI" ]; then
+        print_info "Container CLI   : $CONTAINER_CLI (from $CONTAINER_CLI_SOURCE; runtime not checked in dry run)"
+    else
+        print_info "Container CLI   : none found (not required for dry run)"
+    fi
+    print_info "Dry run: skipping container build."
     # Emit the resolved Dockerfile name on stdout for tooling/tests to capture.
     echo "$DOCKERFILE_NAME"
     exit 0
 fi
 
-# Build the image from the docker build context, using the resolved Dockerfile.
-print_info "Building container image..."
+verify_container_cli
+print_info "Container CLI   : $CONTAINER_CLI"
+
+# Build the image from the build context, using the resolved Dockerfile.
+print_info "Building container image with $CONTAINER_CLI..."
 set +e
-docker build $NO_CACHE \
+"$CONTAINER_CLI" build $NO_CACHE \
     -f "$DOCKERFILE_PATH" \
     -t "$IMAGE_TAG" \
     "${EXTRA_DOCKER_ARGS[@]}" \
@@ -213,7 +305,7 @@ BUILD_EXIT=$?
 set -e
 
 if [ $BUILD_EXIT -ne 0 ]; then
-    print_error "Docker build failed (exit $BUILD_EXIT) for base '$BASE_IMAGE'."
+    print_error "$CONTAINER_CLI build failed (exit $BUILD_EXIT) for base '$BASE_IMAGE'."
     exit $BUILD_EXIT
 fi
 
