@@ -89,7 +89,7 @@ def test_auction_request():
     }
 
     time.sleep(5)
-    auction_resonse = requests.post(url, json=auction_request)
+    auction_resonse = requests.post(url, json=auction_request, timeout=30)
     logger.info(auction_resonse)
     assert auction_resonse.status_code == 200
     logger.info(auction_resonse.json())
@@ -182,7 +182,7 @@ def test_outstream_video_auction_request():
     }
 
     time.sleep(5)
-    auction_resonse = requests.post(url, json=auction_request)
+    auction_resonse = requests.post(url, json=auction_request, timeout=30)
     logger.info(auction_resonse)
     assert auction_resonse.status_code == 200
     logger.info(auction_resonse.json())
@@ -276,7 +276,7 @@ def test_instream_video_auction_request():
     }
 
     time.sleep(5)
-    auction_resonse = requests.post(url, json=auction_request)
+    auction_resonse = requests.post(url, json=auction_request, timeout=30)
     logger.info(auction_resonse)
     assert auction_resonse.status_code == 200
     logger.info(auction_resonse.json())
@@ -387,7 +387,7 @@ def test_instream_preroll_midroll_auction_request():
     }
 
     time.sleep(5)
-    auction_response = requests.post(url, json=auction_request)
+    auction_response = requests.post(url, json=auction_request, timeout=30)
     logger.info(auction_response)
     assert auction_response.status_code == 200
     logger.info(auction_response.json())
@@ -498,7 +498,7 @@ def test_mixed_banner_video_auction_request():
     }
 
     time.sleep(5)
-    auction_response = requests.post(url, json=auction_request)
+    auction_response = requests.post(url, json=auction_request, timeout=30)
     logger.info(auction_response)
     assert auction_response.status_code == 200
     logger.info(auction_response.json())

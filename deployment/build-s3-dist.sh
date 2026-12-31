@@ -104,6 +104,10 @@ else
     echo 'deactivate your virtual environment to use a script-generated one'
 fi
 
+# copy the prebid config directories into the config-upload Lambda package, so the
+# synthesized template carries the content hash of the files that get uploaded
+"$template_dir/copy-prebid-configs.sh" || { echo "ERROR: copying the prebid config directories failed" >&2; exit 1; }
+
 # generate the templates (unbundled)
 cd $source_dir/
 cdk synth -o $cdk_out

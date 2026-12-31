@@ -5,6 +5,40 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-11-12
+
+### Added
+- Enabled the APS (Amazon Publisher Services) bidder adapter in the default Prebid Server configuration. The adapter is upstream in Prebid Server Java 4.3.0 and later. Each bid request supplies the publisher's APS account ID.
+
+### Changed
+- **Upgraded Prebid Server Java from v3.43.0 to v4.5.0.** Prebid Server Java 4.x moves to Java 25, Spring Boot 4.0 and Vert.x 5.0, so both container build stages now use Amazon Corretto 25.
+- Removed the Maven dependency version overrides from `docker-build-config.json`, except Netty (4.2.17.Final) and Jackson 2 (2.18.11), which stay pinned because the Prebid Server Java 4.5.0 dependency set resolves older versions with known advisories.
+- Default configuration: replaced the `rubicon` adapter entry with `magnite` (Prebid Server Java 4.0 renamed the adapter; `rubicon` is now an alias), and added the `gdpr.vendorlist.live.startup-cache-dir` setting that 4.0 requires.
+- Default configuration: disabled the Index Exchange (`ix`) adapter. Upstream ships no `ix` endpoint, and Prebid Server Java 4.x validates bidder endpoint URLs at startup, so leaving it enabled stops the server from starting. To use `ix`, set `adapters.ix.enabled` and `adapters.ix.endpoint` with an endpoint from Index Exchange.
+- Bidder simulator: updated the AMT bidder configuration class for the Prebid Server Java 4.x bidder assembly API.
+- Functional tests: removed the `/openrtb2/video` (ad pod) case and its `video-endpoint` request type from `test-auction-amt.py`. Prebid Server Java 4.x returns HTTP 410 on that endpoint (deprecated, removed in 5.0). `--type all` now runs the banner+outstream and instream auction cases.
+- Documentation: documented `gdpr.default-value: 1` in the default configuration and README. A request with no `regs.gdpr` and no `device.geo.country` is treated as GDPR-applicable, so consent-gated bidders without TCF consent are skipped without an error. The functional test request fixtures already set `regs.ext.gdpr: 0`.
+- README: no longer names the Prebid Server Java version. It points to `GIT_TAG_VERSION` in `deployment/ecr/prebid-server/docker-build-config.json`, and says "Amazon Corretto" without a version.
+- Alpine and Amazon Linux 2023 container images: both Dockerfiles now upgrade every installed package, and the Alpine build stage uses the same `alpine:3.23.8` base as the deploy stage.
+- AMT adapter test script: adds the Maven skip flags to the existing `MVN_CLI_OPTIONS` instead of replacing them, so the Netty and Jackson overrides in `docker-build-config.json` stay in effect.
+- Dependencies: `aws-cdk-lib` is now 2.273.0 (and the `aws-cdk` CLI 2.1144.0, which that library version requires). The new library bundles a `brace-expansion` release that fixes its published advisories and no longer bundles `fast-uri`. `source/poetry.lock` is regenerated so `urllib3` meets the `>=2.8.0` constraint in `pyproject.toml`, with newer `cryptography` and `certifi`, and the Poetry pin in `source/requirements-poetry.txt` moves to 2.3.4.
+- Security scan configuration (`.ash/.ash.yaml`): turned off `cfn-nag` (the repo commits no CloudFormation templates) and `opengrep` (duplicates `semgrep`), and listed each accepted finding as a suppression with its reason, including the root container user (`CKV_DOCKER_3`). The scan fails on HIGH and CRITICAL findings; MEDIUM and LOW are reported only. The five `requests` calls in the functional auction tests now set a 30 second timeout.
+
+### Fixed
+- Unit tests: `npm test` no longer runs out of memory with `aws-cdk-lib` 2.273.0. Jest now transpiles each test file on its own (`isolatedModules` in `tsconfig.test.json`), and `npm test` type-checks the tests once with `tsc` before running Jest, so type errors in tests still fail the run.
+- `deployment/build-s3-dist.sh`: the build now stops with exit code 1 when `copy-prebid-configs.sh` fails, instead of running `cdk synth` against a missing or partial configuration copy.
+- Default configuration: set the `magnite` adapter endpoint to `https://exapi-us-east.rubiconproject.com/a/api/exchange`. The upstream endpoint contains a `REGION` placeholder, so the adapter failed DNS resolution. The endpoint is region-specific; valid hosts are `exapi-us-east`, `exapi-us-west`, `exapi-eu` and `exapi-apac`.
+- Configuration upload: the custom resource that copies the Prebid Server configuration to S3 now includes a hash of the uploaded files, so any configuration change re-runs the upload without a version bump. The ECS services now depend on that custom resource, so new tasks start only after the updated configuration is in S3.
+- README: corrected the AWS RTB Fabric cost comparison tables to include both
+  Application Load Balancers, public IPv4 addresses and recalculated load
+  balancer capacity units. The external-bidder saving is now 61% (was 62%);
+  dollar savings are unchanged.
+- README: removed the claim that the release zip includes a pre-built container
+  image. The release ships source only; deploy.sh builds the image by default,
+  or accepts --container-image with an Amazon ECR image URI or a saved tar.gz.
+- deploy.sh: the --help example for --container-image no longer describes a
+  pre-built image or points at a non-existent deployment/container path.
+
 ## [2.0.0] - 2026-11-09
 
 ### Changed
