@@ -8,10 +8,10 @@ The image can be built from two bases. Select one with the `--base` flag on `dep
 
 | Base | Flag | Dockerfile | Base images | Notes |
 |---|---|---|---|---|
-| Amazon Linux 2023 | `--base al2023` (**default**) | `Dockerfile.al2023` | `amazoncorretto:21-al2023` → `amazonlinux:2023-minimal` | Default. Larger image; glibc/dnf ecosystem alignment. |
+| Amazon Linux 2023 | `--base al2023` (**default**) | `Dockerfile.al2023` | `amazoncorretto:25-al2023` → `amazonlinux:2023-minimal` | Default. Larger image; glibc/dnf ecosystem alignment. |
 | Alpine (jlink-tuned) | `--base alpine` | `Dockerfile.alpine` | `alpine:3.23.3` | Retains the `jlink` custom-JRE tuning (`--strip-debug`, `--no-man-pages`, `--no-header-files`, `--compress=2`) and the `apk upgrade zlib musl musl-utils` CVE fix. Size-optimized. |
 
-The closed set of bases (`{al2023, alpine}`), the default (`al2023`), and the base→Dockerfile mapping are defined in `docker-build-config.json`. `build-image.sh` validates `--base` against that set before invoking the container runtime and fails non-zero on an unsupported value. Both paths honor the `INCLUDE_AMT_BIDDER` build arg.
+The closed set of bases (`{al2023, alpine}`), the default (`al2023`), and the base→Dockerfile mapping are defined in `docker-build-config.json`. `build-image.sh` validates `--base` against that set before invoking the container runtime and fails non-zero on an unsupported value. Both paths honor the `INCLUDE_AMT_BIDDER` build arg. The script builds with Docker or Finch (`CDK_DOCKER` if set, otherwise Finch when running, otherwise Docker).
 
 ```bash
 cd deployment/ecr
