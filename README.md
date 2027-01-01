@@ -20,7 +20,7 @@
 
 Guidance for Deploying a Prebid Server on AWS helps customers deploy and operate Prebid Server, an open source solution for real-time ad monetization, in their own AWS environment. The solution enables customers with ad-supported websites to achieve scaled access to advertising revenue through a community of more than 180+ advertising platforms. Customers achieve full control over decision logic and access to transaction data, and realize AWS benefits like global scalability and pay-as-you-go economics.
 
-This solution deploys v3.43.0 of [Prebid Server Java](https://github.com/prebid/prebid-server-java.git) with infrastructure in a single region of the AWS Cloud to handle a wide range of request traffic, and recording of auction and bid transaction data.
+This solution deploys [Prebid Server Java](https://github.com/prebid/prebid-server-java.git) (see `deployment/ecr/prebid-server/docker-build-config.json`, `GIT_TAG_VERSION`, for the version) with infrastructure in a single region of the AWS Cloud to handle a wide range of request traffic, and recording of auction and bid transaction data.
 
 ### Key Features
 
@@ -97,15 +97,16 @@ The tables below compare sending bid requests through the NAT gateways and throu
 | Amazon CloudFront data transfer to origin (466 GiB at $0.020 per GB) | $9.31 | $9.31 |
 | AWS WAF web ACL and 7 rules | $12.00 | $12.00 |
 | AWS WAF requests (1 billion at $0.60 per million) | $600.00 | $600.00 |
-| Application Load Balancer hourly | $16.43 | $16.43 |
-| Application Load Balancer capacity units (about 1,500 LCU-hours) | $12.00 | $12.00 |
+| Application Load Balancer hourly (2 Application Load Balancers) | $32.85 | $32.85 |
+| Application Load Balancer capacity units (about 1,397 LCU-hours) | $11.18 | $11.18 |
 | NAT gateway hourly (2 NAT gateways) | $65.70 | $65.70 |
+| Public IPv4 addresses (4 in-use addresses) | $14.60 | $14.60 |
 | NAT gateway data processing, bid requests (27,940 GiB at $0.045 per GB) | $1,257.29 | - |
 | NAT gateway data processing, bid responses (2,794 GiB at $0.045 per GB) | $125.73 | - |
 | Data transfer to bidders over public IP addresses in the same Region ($0.01 per GB each direction) | $307.34 | - |
 | RTB Fabric bid request transactions (3 billion at $4.50 per billion) | - | $13.50 |
 | RTB Fabric payload above the 2 KiB included per transaction (22,218 GiB at $0.0015 per GiB) | - | $33.33 |
-| **Total** | **$3,484.96** | **$1,841.43** |
+| **Total** | **$3,515.16** | **$1,871.63** |
 | **Monthly difference** | | **$1,643.53 lower (47%)** |
 
 **Bidders outside AWS (external RTB Fabric links)**
@@ -117,16 +118,17 @@ The tables below compare sending bid requests through the NAT gateways and throu
 | Amazon CloudFront data transfer to origin | $9.31 | $9.31 |
 | AWS WAF web ACL and 7 rules | $12.00 | $12.00 |
 | AWS WAF requests | $600.00 | $600.00 |
-| Application Load Balancer hourly | $16.43 | $16.43 |
-| Application Load Balancer capacity units | $12.00 | $12.00 |
+| Application Load Balancer hourly (2 Application Load Balancers) | $32.85 | $32.85 |
+| Application Load Balancer capacity units | $11.18 | $11.18 |
 | NAT gateway hourly (2 NAT gateways) | $65.70 | $65.70 |
+| Public IPv4 addresses (4 in-use addresses) | $14.60 | $14.60 |
 | NAT gateway data processing, bid requests | $1,257.29 | - |
 | NAT gateway data processing, bid responses | $125.73 | - |
 | Internet data transfer out to bidders (first 10 TB at $0.09 per GB, rest at $0.085) | $2,426.07 | - |
 | RTB Fabric bid request transactions (3 billion at $34.00 per billion) | - | $102.00 |
 | RTB Fabric payload above the 2 KiB included per transaction (22,218 GiB at $0.011 per GiB) | - | $244.39 |
-| **Total** | **$5,603.69** | **$2,140.99** |
-| **Monthly difference** | | **$3,462.70 lower (62%)** |
+| **Total** | **$5,633.89** | **$2,171.19** |
+| **Monthly difference** | | **$3,462.70 lower (61%)** |
 
 Assumptions for both tables:
 
@@ -134,7 +136,7 @@ Assumptions for both tables:
 * Each RTB Fabric gateway is billed only for traffic it sends. The Requester Gateway pays per bid request and is not billed for responses it receives. RTB Fabric does not fan out requests, so 3 bidders means 3 transactions.
 * NAT gateways process both directions, so responses add NAT processing on the current path. The RTB Fabric path does not send bid traffic through the NAT gateways.
 * The NAT gateways stay in both options for other outbound traffic (image pulls, AWS API calls, bidders not on RTB Fabric), so their hourly charge is in both columns.
-* Fargate, ElastiCache and the other services above are the same in both options.
+* Both columns include the 2 Application Load Balancers, NAT gateway hourly charges and public IPv4 addresses from the sample cost table above. Fargate, ElastiCache, AWS KMS, CloudWatch, Amazon EFS, Amazon S3, AWS Glue and the other services in the sample cost table are the same in both options and are not included in these totals.
 * Prices are on-demand in US East (N. Virginia), without free tier or discounts; all RTB Fabric volume is in the first tier (up to 2 trillion transactions per month). See the [AWS RTB Fabric pricing page](https://aws.amazon.com/rtb-fabric/pricing/).
 
 ## Prerequisites
@@ -146,7 +148,7 @@ These deployment instructions are optimized to best work on **macOS, Linux, or W
 * [AWS Command Line Interface](https://aws.amazon.com/cli/)
 * [Node.js](https://nodejs.org/en/) 20.x LTS or newer (18.x minimum) — the project targets `@types/node` 22
 * [npm](https://www.npmjs.com/) (bundled with Node.js) — used to install the CDK dependencies and run the build/tests. The AWS CDK CLI (2.236.0 or newer) is installed as a project dependency by `npm ci`, and `deploy.sh` runs it with `npx`, so a global CDK install is not required.
-* [Docker](https://docs.docker.com/engine/). Please ensure the Docker daemon is running before deploying. The Prebid Server container image, including its Java (Amazon Corretto 21) and Maven build, is built inside Docker, so a local JDK or Maven install is not required.
+* [Docker](https://docs.docker.com/engine/). Please ensure the Docker daemon is running before deploying. The Prebid Server container image, including its Java (Amazon Corretto) and Maven build, is built inside Docker, so a local JDK or Maven install is not required.
   * **Alternative**: You can use [Finch](https://github.com/runfinch/finch) as a Docker Desktop alternative. `deploy.sh` uses Finch automatically when it is installed and running, and falls back to Docker otherwise. To use Finch with CDK commands run outside `deploy.sh`, set `export CDK_DOCKER=finch`.
 * [AWS access key ID and secret access key](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html) configured in your environment with AdministratorAccess equivalent permissions
 
@@ -382,10 +384,10 @@ The Prebid Server container image can be built from two bases via `deployment/ec
 
 | Base | Flag | Notes |
 |---|---|---|
-| Amazon Linux 2023 | `--base al2023` (default) | Build stage `amazoncorretto:21-al2023`, deploy stage `amazonlinux:2023-minimal`. The default; larger, with glibc/dnf ecosystem alignment. |
+| Amazon Linux 2023 | `--base al2023` (default) | Build stage `amazoncorretto:25-al2023`, deploy stage `amazonlinux:2023-minimal`. The default; larger, with glibc/dnf ecosystem alignment. |
 | Alpine (jlink-tuned) | `--base alpine` | `alpine:3.23.3` with a `jlink` custom-JRE step and the `apk upgrade zlib musl musl-utils` CVE fix. The size-optimized image. |
 
-`build-image.sh` validates `--base` against the closed set `{al2023, alpine}` (from `deployment/ecr/prebid-server/docker-build-config.json`) and defaults to `al2023` when `--base` is unset. Unsupported values fail non-zero.
+`build-image.sh` validates `--base` against the closed set `{al2023, alpine}` (from `deployment/ecr/prebid-server/docker-build-config.json`) and defaults to `al2023` when `--base` is unset. Unsupported values fail non-zero. It builds with the same container CLI `deploy.sh` would use: `CDK_DOCKER` if set, otherwise Finch when it is installed and running, otherwise Docker. To export a locally built image for `--container-image`, use `finch save prebid-server | gzip > prebid-server.tar.gz` (or `docker save` with Docker).
 
 > **Note:** `deploy.sh` selects the base with its own `--base-image` flag (default `alpine`) and passes it through to the CDK image asset.
 
@@ -412,38 +414,41 @@ After deploying the solution:
 
 ### Container Image Deployment
 
-The solution supports three paths for deploying the Prebid Server container image:
+The `prebid-server-deployment-on-aws.zip` asset on the [GitHub Release page](https://github.com/aws-solutions-library-samples/prebid-server-deployment-on-aws/releases) contains the solution source code only. It does not include a pre-built container image. By default, `deploy.sh` builds the Prebid Server container image from `deployment/ecr/prebid-server/` during deployment. To skip the image build, pass `--container-image` with an Amazon ECR image URI or the path to a `tar.gz` file of an image that you built and saved earlier.
 
-#### Quick start: Pre-built container image (recommended)
+#### Build from source (default)
 
-A pre-built container image (`prebid-server.tar.gz`) is available as a downloadable asset on the [GitHub Release page](https://github.com/aws-solutions-library-samples/prebid-server-deployment-on-aws/releases). This is the fastest path to deployment — no local Docker build, no Maven/Java toolchain required.
-
-**Deploy:**
-
-1. Download `prebid-server-deployment-on-aws.zip` from the [latest release](https://github.com/aws-solutions-library-samples/prebid-server-deployment-on-aws/releases)
-2. Extract and deploy:
-
-```bash
-unzip prebid-server-deployment-on-aws.zip -d prebid-server
-cd prebid-server
-./deploy.sh --container-image deployment/container/prebid-server.tar.gz --profile <p> --region <r>
-```
-
-The `deploy.sh` script handles everything automatically:
-1. Loads the tar.gz into your local container runtime (Docker/Finch)
-2. Creates an ECR repository (`prebid-server-on-aws`) if it doesn't exist
-3. Tags and pushes the image to your ECR
-4. Deploys the stack with `ContainerImage` pointing to the pushed URI
-
-> **Note:** The release zip includes the pre-built container image. If you cloned the source repository directly, the tar.gz is not included — build from source instead or download the release zip.
-
-#### Build from source
-
-Without `--container-image`, the CDK deployment builds the container image locally from `deployment/ecr/prebid-server/` and pushes it to a CDK-managed ECR repository. The Java 21 and Maven build runs inside the container image build, so this requires only Docker or Finch, not a local JDK or Maven install:
+Without `--container-image`, the CDK deployment builds the container image locally from `deployment/ecr/prebid-server/` and pushes it to a CDK-managed ECR repository. The Java (Amazon Corretto) and Maven build runs inside the container image build, so this requires only Docker or Finch, not a local JDK or Maven install:
 
 ```bash
 ./deploy.sh --profile <p> --region <r>
 ```
+
+#### Use a saved container image (tar.gz)
+
+To avoid rebuilding the image on every deployment, build the image once, save it as a `tar.gz` file, and pass the file to `deploy.sh`. `build-image.sh` uses Finch or Docker, in the same order as `deploy.sh` (`CDK_DOCKER` if set, otherwise Finch when it is installed and running, otherwise Docker):
+
+```bash
+# Build the image once (the image tag defaults to prebid-server).
+# The ECS tasks run on x86_64, so build for linux/amd64 when building on an Arm machine.
+deployment/ecr/build-image.sh --base alpine -- --platform linux/amd64
+
+# Save the image as a gzip-compressed tar file (use docker save with Docker)
+finch save prebid-server | gzip > prebid-server.tar.gz
+
+# Deploy using the saved image
+./deploy.sh --container-image prebid-server.tar.gz --profile <p> --region <r>
+```
+
+`build-image.sh` defaults to the `al2023` base, so the example passes `--base alpine` to match the `deploy.sh` default (`--base-image alpine`).
+
+With a `tar.gz` file, `deploy.sh`:
+1. Loads the tar.gz into your local container runtime (Finch when it is installed and running or when `CDK_DOCKER=finch`, otherwise Docker)
+2. Creates an ECR repository (`prebid-server-on-aws`) if it doesn't exist
+3. Tags and pushes the image to your ECR
+4. Deploys the stack with `ContainerImage` pointing to the pushed URI
+
+> **Note:** An image built with `build-image.sh` does not include the AMT bidder adapter that the bidder simulator uses. If you deploy with `--deploy-bidding-simulator`, omit `--container-image` so that the deployment builds the image with the adapter included.
 
 #### Use an existing ECR URI
 
@@ -462,6 +467,10 @@ You may choose to customize the container configuration, or create your own cont
 1. Review the `/prebid-server/default/README.md` and `/prebid-server/current/README.md` files in the bucket.
 2. Upload your changes to the `/prebid-server/current/` prefix in that bucket.
 3. To update the ECS service manually, navigate to the Amazon ECS cluster associated with the deployed CloudFormation stack using the AWS Management Console. Then, update the ECS service by selecting the 'Force New Deployment' option with the new task definition version.
+
+#### GDPR default for bid requests
+
+The default configuration sets `gdpr.default-value: 1`. When a request has no `regs.gdpr`, Prebid Server decides whether GDPR applies from `device.geo.country`; when the request has no country, it uses `default-value` and treats the request as GDPR-applicable. Bidders then need consent in the TCF consent string (`user.consent`, or `user.ext.consent` in OpenRTB 2.5 style), which the publisher's consent management platform normally supplies through Prebid.js. Bidders without consent are skipped or have user data removed, and the auction response reports no error for this. Deployments that do not serve the EEA can set `default-value: 0` if their own compliance review allows it. Test requests should include `regs.gdpr` (see [the load test README](./source/loadtest/README.md)).
 
 ### Runtime and Metric Logging for ETL
 

@@ -19,7 +19,7 @@ export class SolutionStack extends Stack {
     [key: string]: any;
   }) {
     const solutionId = scope.node.tryGetContext("SOLUTION_ID") ?? "SO0248";
-    const solutionVersion = scope.node.tryGetContext("SOLUTION_VERSION") ?? "v2.0.0";
+    const solutionVersion = scope.node.tryGetContext("SOLUTION_VERSION") ?? "v2.1.0";
     const solutionName = scope.node.tryGetContext("SOLUTION_NAME") ?? "Guidance for Deploying a Prebid Server on AWS";
     const bucketName = scope.node.tryGetContext("BUCKET_NAME") ?? "BUCKET_NAME";
 

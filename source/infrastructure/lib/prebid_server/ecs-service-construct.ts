@@ -1,7 +1,7 @@
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { Duration } from "aws-cdk-lib";
+import { CfnResource, CustomResource, Duration } from "aws-cdk-lib";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as ecs from "aws-cdk-lib/aws-ecs";
 import * as efs from "aws-cdk-lib/aws-efs";
@@ -27,6 +27,7 @@ export class EcsServiceConstruct extends Construct {
   public readonly internalPrebidAlb: elbv2.ApplicationLoadBalancer;
   public readonly internalHttpListener: elbv2.ApplicationListener;
   public readonly serviceName: string;
+  public readonly service: ecs.FargateService;
 
   private readonly scaleCooldown: { scaleInCooldown: Duration; scaleOutCooldown: Duration };
 
@@ -50,6 +51,7 @@ export class EcsServiceConstruct extends Construct {
     });
 
     this.serviceName = fargateService.serviceName;
+    this.service = fargateService;
 
     this.albTargetGroup = new elbv2.ApplicationTargetGroup(this, "ALBTargetGroup", {
       port: 80,
@@ -143,6 +145,17 @@ export class EcsServiceConstruct extends Construct {
 
     // Allow ECS tasks to reach internal ALB
     fgSg.addEgressRule(internalAlbSg, ec2.Port.tcp(80), "Allow ECS tasks to access internal ALB");
+  }
+
+  /**
+   * Makes the ECS service wait for the config-upload custom resource. Tasks read
+   * their prebid config from S3 at startup, so a rollout that starts before the
+   * upload finishes can boot new tasks on the previous config. The dependency is
+   * added to the AWS::ECS::Service only, not to the scaling resources under it.
+   */
+  public addConfigUploadDependency(configUpload: CustomResource): void {
+    const cfnService = this.service.node.defaultChild as CfnResource;
+    cfnService.addDependency(configUpload.node.defaultChild as CfnResource);
   }
 
   public addCpuScaling(): void {

@@ -69,15 +69,13 @@ describe("Docker dual-base config (Req 3.3, 3.4, 3.5, 3.6)", () => {
   describe("Alpine base preserves the musl/zlib CVE upgrade (Req 3.6)", () => {
     const dockerfile = read(DOCKERFILE_ALPINE);
 
-    it("upgrades musl, musl-utils, and zlib via apk upgrade", () => {
-      // Order-insensitive: assert each package appears on an `apk ... upgrade` line.
+    it("runs a full apk upgrade (covers musl, musl-utils, zlib and every other package)", () => {
+      // A full upgrade, with no package list, so no vulnerable package is left behind (V2480378079).
       const upgradeLine = dockerfile
         .split("\n")
-        .find((l) => /apk\b.*\bupgrade\b/.test(l));
+        .find((l) => /^\s*(RUN\s+)?apk\b.*\bupgrade\b/.test(l));
       expect(upgradeLine).toBeDefined();
-      expect(upgradeLine).toMatch(/\bmusl\b/);
-      expect(upgradeLine).toMatch(/\bmusl-utils\b/);
-      expect(upgradeLine).toMatch(/\bzlib\b/);
+      expect(upgradeLine).toMatch(/\bapk\s+--no-cache\s+upgrade\s*(&&|\\|$)/);
     });
 
     it("documents the CVEs the upgrade addresses", () => {
@@ -105,7 +103,7 @@ describe("Docker dual-base config (Req 3.3, 3.4, 3.5, 3.6)", () => {
     const dockerfile = read(DOCKERFILE_AL2023);
 
     it("uses the Corretto AL2023 build stage and AL2023-minimal deploy stage", () => {
-      expect(dockerfile).toMatch(/amazoncorretto:21-al2023\s+AS\s+build/);
+      expect(dockerfile).toMatch(/amazoncorretto:25-al2023\s+AS\s+build/);
       expect(dockerfile).toMatch(/amazonlinux:2023-minimal\s+AS\s+deploy/);
     });
 
@@ -147,11 +145,15 @@ describe("Docker dual-base config (Req 3.3, 3.4, 3.5, 3.6)", () => {
     // WITHOUT invoking Docker (no daemon required). The script prints the
     // resolved Dockerfile name to stdout on success and exits non-zero on an
     // unsupported base.
-    function runBuildScript(args: string[]): { status: number; stdout: string; stderr: string } {
+    function runBuildScript(
+      args: string[],
+      env: NodeJS.ProcessEnv = process.env,
+    ): { status: number; stdout: string; stderr: string } {
       try {
         const stdout = execFileSync("bash", [BUILD_SCRIPT, ...args, "--dry-run"], {
           encoding: "utf8",
           stdio: ["ignore", "pipe", "pipe"],
+          env,
         });
         return { status: 0, stdout, stderr: "" };
       } catch (err: unknown) {
@@ -183,6 +185,21 @@ describe("Docker dual-base config (Req 3.3, 3.4, 3.5, 3.6)", () => {
       expect(status).not.toBe(0);
       // The error must name the offending value so the failure is actionable.
       expect(stdout + stderr).toContain(invalid);
+    });
+
+    it("honours CDK_DOCKER when choosing the container CLI", () => {
+      // A sentinel CLI name proves the value comes from CDK_DOCKER rather than
+      // from whatever docker/finch happens to be on the test host's PATH. The
+      // dry run reports the choice without running the CLI, so the sentinel
+      // does not need to exist.
+      const sentinel = "cdk-docker-sentinel-cli";
+      const { status, stdout } = runBuildScript(["--base", "alpine"], {
+        ...process.env,
+        CDK_DOCKER: sentinel,
+      });
+      expect(status).toBe(0);
+      expect(stdout).toMatch(new RegExp(`Container CLI\\s+: ${sentinel} \\(from CDK_DOCKER`));
+      expect(stdout).toMatch(/Dockerfile\.alpine/);
     });
   });
 });

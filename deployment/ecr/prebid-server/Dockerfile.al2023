@@ -5,7 +5,8 @@
 # Uses Amazon Corretto base image (pre-approved for BATS) instead of Alpine.
 
 # Build stage
-FROM public.ecr.aws/amazoncorretto/amazoncorretto:21-al2023 AS build
+# PBS-Java 4.x requires Java 25 (java.version=25 in its pom), so both stages use Corretto 25.
+FROM public.ecr.aws/amazoncorretto/amazoncorretto:25-al2023 AS build
 
 # Build argument to control AMT bidder file inclusion
 ARG INCLUDE_AMT_BIDDER=false
@@ -20,7 +21,7 @@ RUN dnf install -y \
     && dnf clean all
 
 # Set JAVA_HOME (Corretto base image sets this, but be explicit)
-ENV JAVA_HOME=/usr/lib/jvm/java-21-amazon-corretto
+ENV JAVA_HOME=/usr/lib/jvm/java-25-amazon-corretto
 ENV PATH="${JAVA_HOME}/bin:${PATH}"
 
 # Create custom JRE
@@ -83,12 +84,13 @@ RUN mkdir -p /usr/bin && \
 # are pulled in transitively). A plain `dnf install` does not force-upgrade already-present
 # base packages, and a cached base layer can carry a stale curl, so upgrade explicitly to
 # stay ahead of the out-of-SLA curl CVEs tracked in ticket V2359008412 (parity with
-# Dockerfile.alpine's curl upgrade).
+# Dockerfile.alpine's curl upgrade). The upgrade covers every installed package (not a
+# hand-picked list), so no package stays at the version baked into the base image.
 RUN dnf install -y \
         awscli-2 \
         bind-utils \
         openssl \
-    && dnf upgrade -y curl-minimal libcurl-minimal \
+    && dnf upgrade -y \
     && dnf clean all
 
 # Set JVM options for DNS resolution
